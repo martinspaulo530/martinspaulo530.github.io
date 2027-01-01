@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2d6a4f">
+<title>Dépenses</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--fond:#f6f8f7;--texte:#17201c}
+@media (prefers-color-scheme:dark){:root{--fond:#111614;--texte:#eef3f0}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--fond);color:var(--texte);font:17px/1.45 system-ui,sans-serif}
+iframe{flex:1;width:100%;min-height:0;border:0}
+[hidden]{display:none!important}
+.barre{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 12px;background:#2d6a4f;color:#fff}
+.barre a,.barre button{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border:0;border-radius:10px;background:#fff;color:#1d4a36;text-decoration:none;display:flex;align-items:center;white-space:nowrap}
+.vide{margin:auto;max-width:420px;padding:24px;text-align:center}
+</style>
+</head>
+<body>
+<div class="barre" id="installer" hidden><span>Mettre l'icône sur l'écran d'accueil</span><button type="button" id="bouton">Installer</button></div>
+<div class="barre" id="aide" hidden><span>Rien ne s'affiche ?</span><a id="lien" target="_blank" rel="noopener">Ouvrir avec Google</a></div>
+<p class="vide" id="vide" hidden>Cette page a besoin de ton lien d'installation. Ouvre-le une fois sur ce téléphone, ensuite l'icône suffit.</p>
+<script>
+// Le lien de l'application n'est pas dans cette page : il arrive après le « # » du lien d'installation et reste sur le téléphone.
+const $ = id => document.getElementById(id), recu = location.hash.match(/^#(Paulo|Isabel)=(AKf[\w-]{40,120})$/);
+let garde = null;
+try {
+  if (recu) { localStorage.setItem('depenses', JSON.stringify({ qui: recu[1], id: recu[2] })); history.replaceState(null, '', location.pathname); }
+  garde = JSON.parse(localStorage.getItem('depenses'));
+} catch (e) { if (recu) garde = { qui: recu[1], id: recu[2] }; }
+if (garde && /^(Paulo|Isabel)$/.test(garde.qui) && /^AKf[\w-]{40,120}$/.test(garde.id)) {
+  const adresse = 'https://script.google.com/macros/s/' + garde.id + '/exec?qui=' + garde.qui;
+  const cadre = document.createElement('iframe');
+  cadre.title = 'Dépenses'; cadre.allow = 'microphone *; camera *'; cadre.src = adresse;
+  document.body.append(cadre);
+  $('lien').href = adresse;
+  const attente = setTimeout(() => { $('aide').hidden = false; }, 15000);
+  addEventListener('message', e => { if (e.data === 'depenses-pret' && /\.googleusercontent\.com$/.test(new URL(e.origin).hostname)) { clearTimeout(attente); $('aide').hidden = true; } });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+} else $('vide').hidden = false;
+let invite = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; $('installer').hidden = !garde; });
+addEventListener('appinstalled', () => { $('installer').hidden = true; });
+$('bouton').onclick = () => { if (invite) { invite.prompt(); invite = null; $('installer').hidden = true; } };
+</script>
+</body>
+</html>
