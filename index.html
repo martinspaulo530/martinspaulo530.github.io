@@ -26,16 +26,50 @@ iframe{flex:1;width:100%;min-height:0;border:0}
 <body>
 <div class="barre" id="installer" hidden><span>Mettre l'icône sur l'écran d'accueil</span><button type="button" id="bouton">Installer</button></div>
 <div class="barre" id="aide" hidden><span>Rien ne s'affiche ?</span><a id="lien" target="_blank" rel="noopener">Ouvrir avec Google</a></div>
+<p class="vide" id="micro" role="status" hidden>Je t'écoute, parle…</p>
 <p class="vide" id="vide" hidden>Cette page a besoin de ton lien d'installation. Ouvre-le une fois sur ce téléphone, ensuite l'icône suffit.</p>
 <script>
 // Le lien de l'application n'est pas dans cette page : il arrive après le « # » du lien d'installation et reste sur le téléphone.
 const $ = id => document.getElementById(id), recu = location.hash.match(/^#(Paulo|Isabel)=(AKf[\w-]{40,120})$/);
+const GOOGLE = /^https:\/\/[\w-]+\.googleusercontent\.com$/;
+// Google bloque le micro dans l'application : cette page écoute à sa place et lui renvoie seulement le texte. Rien n'est gardé ici.
+let voix = null;
+function ecouter(rendre) {
+  const Voix = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const dire = (etat, plus) => rendre({ depenses: 'dictee', etat, ...plus });
+  if (voix) voix.abort();
+  if (!Voix) return dire('fin', { souci: 'absent' });
+  const r = voix = new Voix(); let souci = '', limite = setTimeout(() => r.abort(), 40000); // le temps de répondre à « Autoriser le micro »
+  r.lang = 'fr-FR'; r.interimResults = true; r.maxAlternatives = 1;
+  r.onstart = () => { clearTimeout(limite); limite = setTimeout(() => r.stop(), 20000); dire('parti'); };
+  r.onresult = e => {
+    // Android répète parfois tout le début dans chaque morceau : on ne l'écrit qu'une fois
+    let texte = '';
+    for (const x of e.results) { const m = x[0].transcript.trim(); texte = m.toLowerCase().startsWith(texte.toLowerCase()) ? m : texte + ' ' + m; }
+    dire('texte', { texte });
+  };
+  r.onerror = e => { souci = e.error; };
+  r.onend = () => { clearTimeout(limite); if (voix === r) voix = null; dire('fin', { souci }); };
+  dire('attente');
+  try { r.start(); } catch (x) { clearTimeout(limite); voix = null; dire('fin', { souci: 'absent' }); }
+}
+addEventListener('message', e => {
+  if (!GOOGLE.test(e.origin)) return;
+  if (e.data === 'depenses-pret') e.source.postMessage('depenses-micro', e.origin);
+  else if (e.data === 'depenses-dicter') ecouter(m => e.source.postMessage(m, e.origin));
+  else if (e.data === 'depenses-arreter' && voix) voix.stop();
+});
+const demande = decodeURIComponent((location.hash.match(/^#dicter=(.+)$/) || [])[1] || '');
 let garde = null;
 try {
   if (recu) { localStorage.setItem('depenses', JSON.stringify({ qui: recu[1], id: recu[2] })); history.replaceState(null, '', location.pathname); }
   garde = JSON.parse(localStorage.getItem('depenses'));
 } catch (e) { if (recu) garde = { qui: recu[1], id: recu[2] }; }
-if (garde && /^(Paulo|Isabel)$/.test(garde.qui) && /^AKf[\w-]{40,120}$/.test(garde.id)) {
+if (GOOGLE.test(demande)) { // petite fenêtre ouverte par l'application quand elle n'est pas dans cette page
+  $('micro').hidden = false;
+  if (window.opener) ecouter(m => { window.opener.postMessage(m, demande); if (m.etat === 'fin') setTimeout(() => window.close(), 300); });
+  else $('micro').textContent = 'Ouvre l\'application avec son icône pour dicter.';
+} else if (garde && /^(Paulo|Isabel)$/.test(garde.qui) && /^AKf[\w-]{40,120}$/.test(garde.id)) {
   const adresse = 'https://script.google.com/macros/s/' + garde.id + '/exec?qui=' + garde.qui;
   const cadre = document.createElement('iframe');
   cadre.title = 'Dépenses'; cadre.allow = 'microphone *; camera *'; cadre.src = adresse;
